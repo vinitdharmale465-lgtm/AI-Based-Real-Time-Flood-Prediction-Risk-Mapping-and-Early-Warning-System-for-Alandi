@@ -5,17 +5,28 @@ const path = require("path");
 
 const router = express.Router();
 
-// Python virtual environment
-const pythonExe = path.resolve(
-    __dirname,
-    "../../ml-env/Scripts/python.exe"
-);
+// Project root folder
+const projectRoot = path.resolve(__dirname, "../..");
+
+// Python executable
+// Local Windows: ml-env/Scripts/python.exe
+// Render/Linux: python3
+const pythonExe =
+    process.env.PYTHON_PATH ||
+    (process.platform === "win32"
+        ? path.join(
+            projectRoot,
+            "ml-env",
+            "Scripts",
+            "python.exe"
+        )
+        : "python3");
 
 // ML model folder
-const mlDir = path.resolve(
-    __dirname,
-    "../../alandi-flood-dashboard/ml"
-);
+const mlDir = path.join(projectRoot, "ml");
+
+// Python prediction script
+const predictScript = path.join(mlDir, "predict.py");
 
 // Required ML input features
 const requiredFeatures = [
@@ -48,7 +59,7 @@ router.post("/predict-risk", (req, res) => {
     // Start Python ML prediction
     const python = spawn(
         pythonExe,
-        [path.join(mlDir, "predict.py")],
+        [predictScript],
         {
             cwd: mlDir,
             windowsHide: true
@@ -59,35 +70,45 @@ router.post("/predict-risk", (req, res) => {
     let errorOutput = "";
     let responded = false;
 
+    // Python standard output
     python.stdout.on("data", (data) => {
         output += data.toString();
     });
 
+    // Python error output
     python.stderr.on("data", (data) => {
         errorOutput += data.toString();
     });
 
+    // Python startup error
     python.on("error", (error) => {
+        if (responded) return;
+
         responded = true;
 
         return res.status(500).json({
             success: false,
-            error: "Could not start Python: " + error.message
+            error: "Could not start Python: " + error.message,
+            pythonExecutable: pythonExe
         });
     });
 
+    // Python process completed
     python.on("close", (code) => {
         if (responded) return;
+
+        responded = true;
 
         if (code !== 0) {
             return res.status(500).json({
                 success: false,
-                error: errorOutput || "Python prediction failed"
+                error: errorOutput || "Python prediction failed",
+                exitCode: code
             });
         }
 
         try {
-            const result = JSON.parse(output);
+            const result = JSON.parse(output.trim());
 
             if (!result.success) {
                 return res.status(500).json(result);
@@ -98,7 +119,8 @@ router.post("/predict-risk", (req, res) => {
             return res.status(500).json({
                 success: false,
                 error: "Invalid response from Python ML model",
-                details: output
+                details: output,
+                pythonError: errorOutput
             });
         }
     });
