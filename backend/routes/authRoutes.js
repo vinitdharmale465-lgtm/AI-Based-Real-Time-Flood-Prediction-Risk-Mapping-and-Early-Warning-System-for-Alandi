@@ -51,7 +51,7 @@ const createToken = (user) => {
 };
 
 // =====================================
-// FORMAT USER RESPONSE
+// SAFE USER RESPONSE
 // =====================================
 
 const getSafeUser = (user) => {
@@ -66,8 +66,6 @@ const getSafeUser = (user) => {
 // =====================================
 // ADMIN REGISTER
 // =====================================
-// Use this route to create an admin account.
-// Requires ADMIN_SETUP_KEY in backend environment variables.
 
 router.post("/register", async (req, res) => {
   try {
@@ -88,6 +86,12 @@ router.post("/register", async (req, res) => {
     if (setupKey !== process.env.ADMIN_SETUP_KEY) {
       return res.status(403).json({
         message: "Invalid admin setup key",
+      });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({
+        message: "Password must contain at least 6 characters",
       });
     }
 
@@ -147,9 +151,12 @@ router.post("/login", async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
+    // IMPORTANT:
+    // Explicitly retrieve password even if
+    // the User schema has select: false.
     const user = await User.findOne({
       email: normalizedEmail,
-    });
+    }).select("+password");
 
     if (!user) {
       return res.status(401).json({
@@ -157,6 +164,23 @@ router.post("/login", async (req, res) => {
       });
     }
 
+    // Prevent bcrypt from receiving undefined
+    if (
+      typeof user.password !== "string" ||
+      user.password.length === 0
+    ) {
+      console.error(
+        "Login Error: Password hash missing for user:",
+        user.email
+      );
+
+      return res.status(500).json({
+        message:
+          "User password is missing. Please reset or recreate the account.",
+      });
+    }
+
+    // Compare entered password with stored hash
     const passwordMatch = await bcrypt.compare(
       password,
       user.password
@@ -168,9 +192,10 @@ router.post("/login", async (req, res) => {
       });
     }
 
+    // Create JWT
     const token = createToken(user);
 
-    // Set HTTP-only authentication cookie
+    // Set authentication cookie
     res.cookie("adminToken", token, cookieOptions);
 
     return res.status(200).json({
@@ -189,7 +214,6 @@ router.post("/login", async (req, res) => {
 // =====================================
 // SIGNUP
 // =====================================
-// Creates a normal user account.
 
 router.post("/signup", async (req, res) => {
   try {
@@ -245,7 +269,7 @@ router.post("/signup", async (req, res) => {
 // CHECK LOGIN SESSION
 // =====================================
 
-router.get("/me", authMiddleware, async (req, res) => {
+router.get("/me", authMiddleware, (req, res) => {
   return res.status(200).json({
     authenticated: true,
     user: getSafeUser(req.user),
