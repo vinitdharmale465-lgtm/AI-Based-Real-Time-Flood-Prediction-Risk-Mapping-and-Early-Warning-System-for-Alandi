@@ -32,6 +32,7 @@ const allowedOrigins = [
 // CHECK ALLOWED ORIGINS
 // =====================================
 
+
 function isAllowedOrigin(origin) {
   if (!origin) return true;
 
@@ -50,7 +51,7 @@ function isAllowedOrigin(origin) {
       (
         url.hostname ===
           "ai-based-real-time-flood-prediction-ivory.vercel.app" ||
-        /^ai-based-real-time-flood-prediction-risk-mapping-[a-z0-9]+\.vercel\.app$/.test(
+        /^ai-based-real-tim(?:e|0e)-flood-prediction-risk-mapping-[a-z0-9]+\.vercel\.app$/.test(
           url.hostname
         )
       );
@@ -60,6 +61,7 @@ function isAllowedOrigin(origin) {
     return false;
   }
 }
+
 
 // =====================================
 // CORS MIDDLEWARE
