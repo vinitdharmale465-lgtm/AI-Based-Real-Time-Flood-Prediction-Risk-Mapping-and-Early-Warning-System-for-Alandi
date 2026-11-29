@@ -1,5 +1,11 @@
 
-import { useEffect, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useState
+} from 'react';
+
 import {
   Routes,
   Route,
@@ -10,20 +16,22 @@ import {
 import Sidebar, { NAV } from './components/Sidebar.jsx';
 import Navbar from './components/Navbar.jsx';
 
-import Overview from './pages/Overview.jsx';
-import Weather from './pages/Weather.jsx';
-import Prediction from './pages/Prediction.jsx';
-import RiskMap from './pages/RiskMap.jsx';
-import Alerts from './pages/Alerts.jsx';
-import Analytics from './pages/Analytics.jsx';
-import CommunityReports from './pages/CommunityReports.jsx';
-import Emergency from './pages/Emergency.jsx';
-import Admin from './pages/Admin.jsx';
-
-import Login from './pages/Login.jsx';
-import Signup from './pages/Signup.jsx';
-
 import { useApp } from './context.jsx';
+
+// Lazy load dashboard pages
+const Overview = lazy(() => import('./pages/Overview.jsx'));
+const Weather = lazy(() => import('./pages/Weather.jsx'));
+const Prediction = lazy(() => import('./pages/Prediction.jsx'));
+const RiskMap = lazy(() => import('./pages/RiskMap.jsx'));
+const Alerts = lazy(() => import('./pages/Alerts.jsx'));
+const Analytics = lazy(() => import('./pages/Analytics.jsx'));
+const CommunityReports = lazy(() => import('./pages/CommunityReports.jsx'));
+const Emergency = lazy(() => import('./pages/Emergency.jsx'));
+const Admin = lazy(() => import('./pages/Admin.jsx'));
+
+// Lazy load authentication pages
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Signup = lazy(() => import('./pages/Signup.jsx'));
 
 // All dashboard pages
 const PAGES = {
@@ -110,7 +118,9 @@ function DashboardLayout() {
           {loading ? (
             <Skeleton />
           ) : (
-            <Page />
+            <Suspense fallback={<Skeleton />}>
+              <Page />
+            </Suspense>
           )}
         </main>
 
@@ -134,56 +144,58 @@ export default function App() {
   }
 
   return (
-    <Routes>
+    <Suspense fallback={<Skeleton />}>
+      <Routes>
 
-      {/* Login page */}
-      <Route
-        path="/login"
-        element={
-          user
-            ? <Navigate to="/" replace />
-            : <Login />
-        }
-      />
-
-      {/* Signup page */}
-      <Route
-        path="/signup"
-        element={
-          user
-            ? <Navigate to="/" replace />
-            : <Signup />
-        }
-      />
-
-      {/* Admin page */}
-      <Route
-        path="/admin"
-        element={
-          !user
-            ? <Navigate to="/login" replace />
-            : user.role !== 'admin'
+        {/* Login page */}
+        <Route
+          path="/login"
+          element={
+            user
               ? <Navigate to="/" replace />
-              : <DashboardLayout />
-        }
-      />
+              : <Login />
+          }
+        />
 
-      {/* Other dashboard pages */}
-      <Route
-        path="/*"
-        element={
-          user
-            ? <DashboardLayout />
-            : (
-              <Navigate
-                to="/login"
-                state={{ from: location }}
-                replace
-              />
-            )
-        }
-      />
+        {/* Signup page */}
+        <Route
+          path="/signup"
+          element={
+            user
+              ? <Navigate to="/" replace />
+              : <Signup />
+          }
+        />
 
-    </Routes>
+        {/* Admin page */}
+        <Route
+          path="/admin"
+          element={
+            !user
+              ? <Navigate to="/login" replace />
+              : user.role !== 'admin'
+                ? <Navigate to="/" replace />
+                : <DashboardLayout />
+          }
+        />
+
+        {/* Other dashboard pages */}
+        <Route
+          path="/*"
+          element={
+            user
+              ? <DashboardLayout />
+              : (
+                <Navigate
+                  to="/login"
+                  state={{ from: location }}
+                  replace
+                />
+              )
+          }
+        />
+
+      </Routes>
+    </Suspense>
   );
 }

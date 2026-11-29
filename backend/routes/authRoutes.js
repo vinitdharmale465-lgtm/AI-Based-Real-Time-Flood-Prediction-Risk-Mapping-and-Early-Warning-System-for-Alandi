@@ -3,8 +3,11 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { authMiddleware } = require("../middleware/authMiddleware");
 
 const router = express.Router();
+
+const isProduction = process.env.NODE_ENV === "production";
 
 // ADMIN REGISTRATION
 router.post("/register", async (req, res) => {
@@ -29,8 +32,10 @@ router.post("/register", async (req, res) => {
             });
         }
 
+        const normalizedEmail = email.trim().toLowerCase();
+
         const existingUser = await User.findOne({
-            email: email.toLowerCase()
+            email: normalizedEmail
         });
 
         if (existingUser) {
@@ -43,12 +48,12 @@ router.post("/register", async (req, res) => {
 
         const newUser = await User.create({
             name: name.trim(),
-            email: email.toLowerCase().trim(),
+            email: normalizedEmail,
             password: hashedPassword,
             role: "admin"
         });
 
-        res.status(201).json({
+        return res.status(201).json({
             message: "Admin registered successfully",
             user: {
                 id: newUser._id,
@@ -60,8 +65,7 @@ router.post("/register", async (req, res) => {
 
     } catch (error) {
         console.error("Registration Error:", error.message);
-
-        res.status(500).json({
+        return res.status(500).json({
             message: "Registration failed"
         });
     }
@@ -95,10 +99,7 @@ router.post("/login", async (req, res) => {
             });
         }
 
-        const isMatch = await bcrypt.compare(
-            password,
-            user.password
-        );
+        const isMatch = await bcrypt.compare(password, user.password);
 
         if (!isMatch) {
             return res.status(401).json({
@@ -117,8 +118,8 @@ router.post("/login", async (req, res) => {
 
         res.cookie("adminToken", token, {
             httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
-            sameSite: "lax",
+            secure: isProduction,
+            sameSite: isProduction ? "none" : "lax",
             maxAge: 24 * 60 * 60 * 1000
         });
 
@@ -134,7 +135,6 @@ router.post("/login", async (req, res) => {
 
     } catch (error) {
         console.error("Login Error:", error.message);
-
         return res.status(500).json({
             message: "Login failed"
         });
@@ -142,15 +142,15 @@ router.post("/login", async (req, res) => {
 });
 
 
-// ADMIN LOGOUT
+// LOGOUT
 router.post("/logout", (req, res) => {
     res.clearCookie("adminToken", {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax"
+        secure: isProduction,
+        sameSite: isProduction ? "none" : "lax"
     });
 
-    res.json({
+    return res.json({
         message: "Logged out successfully"
     });
 });
@@ -206,26 +206,10 @@ router.post("/signup", async (req, res) => {
 
     } catch (error) {
         console.error("Signup Error:", error.message);
-
         return res.status(500).json({
             message: "Signup failed"
         });
     }
-});
-
-// CHECK CURRENT LOGGED-IN USER
-const { authMiddleware } = require("../middleware/authMiddleware");
-
-router.get("/me", authMiddleware, (req, res) => {
-    return res.json({
-        authenticated: true,
-        user: {
-            id: req.user._id,
-            name: req.user.name,
-            email: req.user.email,
-            role: req.user.role
-        }
-    });
 });
 
 
@@ -243,6 +227,3 @@ router.get("/me", authMiddleware, (req, res) => {
 });
 
 module.exports = router;
-
-
-
