@@ -21,7 +21,7 @@ export default function Prediction() {
       setError('');
 
       const response = await fetch(
-        'http://127.0.0.1:5000/api/flood/predict'
+        '"https://alandi-flood-backend.onrender.com/api/predict-risk"'
       );
 
       const text = await response.text();
