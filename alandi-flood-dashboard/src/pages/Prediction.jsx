@@ -1,105 +1,223 @@
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from "react";
+
 import {
   Info,
   Gauge,
   CloudRain,
   Droplets,
   Thermometer,
-  Wind,
-  RefreshCw
-} from 'lucide-react';
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle,
+  Activity
+} from "lucide-react";
+
+// Render backend ML prediction API
+const API_URL =
+  "https://alandi-flood-backend.onrender.com/api/predict-risk";
+
+// Temporary example values for API testing
+const predictionInput = {
+  temperature_2m_c: 25,
+  relative_humidity_2m_percent: 80,
+  precipitation_mm: 5,
+  rain_mm: 5,
+  soil_moisture_0_to_7cm: 0.3,
+  rainfall_3h: 10,
+  rainfall_6h: 15,
+  rainfall_24h: 25
+};
 
 export default function Prediction() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
 
-  const fetchPrediction = async () => {
+  // =====================================
+  // GET FLOOD RISK PREDICTION
+  // =====================================
+
+  const fetchPrediction = useCallback(async () => {
     try {
       setLoading(true);
-      setError('');
+      setError("");
 
-      const response = await fetch(
-        '"https://alandi-flood-backend.onrender.com/api/predict-risk"'
-      );
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(predictionInput)
+      });
 
-      const text = await response.text();
+      const responseText = await response.text();
 
       let result;
 
       try {
-        result = JSON.parse(text);
+        result = JSON.parse(responseText);
       } catch {
         throw new Error(
-          `API returned HTML or invalid JSON. Status: ${response.status}. Check backend URL and route.`
+          `Backend returned invalid JSON. Status: ${response.status}`
         );
       }
 
       if (!response.ok) {
         throw new Error(
-          result.message || 'Unable to fetch prediction'
+          result.error ||
+          result.message ||
+          `Prediction failed. Status: ${response.status}`
+        );
+      }
+
+      if (
+        result.success !== true ||
+        !result.predicted_risk
+      ) {
+        throw new Error(
+          result.error ||
+          "ML model did not return a risk prediction"
         );
       }
 
       setData(result);
 
     } catch (err) {
-      setError(err.message || 'Backend connection failed');
+      console.error("Flood prediction error:", err);
+
+      setError(
+        err.message || "Unable to connect to backend"
+      );
+
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  // =====================================
+  // LOAD PREDICTION ON PAGE OPEN
+  // =====================================
 
   useEffect(() => {
     fetchPrediction();
+  }, [fetchPrediction]);
 
-    const interval = setInterval(fetchPrediction, 300000);
-
-    return () => clearInterval(interval);
-  }, []);
+  // =====================================
+  // RISK COLOR
+  // =====================================
 
   const getRiskColor = (risk) => {
-    if (risk === 'High') return '#dc2626';
-    if (risk === 'Medium') return '#d97706';
-    return '#16a34a';
+    const value = String(risk).toLowerCase();
+
+    if (value.includes("high")) {
+      return "#dc2626";
+    }
+
+    if (
+      value.includes("medium") ||
+      value.includes("moderate")
+    ) {
+      return "#d97706";
+    }
+
+    if (value.includes("low")) {
+      return "#16a34a";
+    }
+
+    return "#64748b";
   };
+
+  // =====================================
+  // RISK ICON
+  // =====================================
+
+  const getRiskIcon = (risk) => {
+    const value = String(risk).toLowerCase();
+
+    if (value.includes("high")) {
+      return <AlertTriangle size={18} />;
+    }
+
+    if (
+      value.includes("medium") ||
+      value.includes("moderate")
+    ) {
+      return <Activity size={18} />;
+    }
+
+    return <CheckCircle size={18} />;
+  };
+
+  // =====================================
+  // LOADING
+  // =====================================
 
   if (loading && !data) {
     return (
       <div className="card">
         <h3>Loading Flood Prediction...</h3>
+
         <p className="muted">
-          Fetching live weather information for Alandi.
+          Connecting to the machine learning model.
         </p>
       </div>
     );
   }
 
+  // =====================================
+  // ERROR
+  // =====================================
+
   if (error && !data) {
     return (
       <div className="card">
-        <h3>Prediction Error</h3>
+        <div className="card-head">
+          <h3>Prediction Error</h3>
+          <AlertTriangle color="#dc2626" size={22} />
+        </div>
+
         <p className="err">{error}</p>
 
-        <button className="btn" onClick={fetchPrediction}>
-          <RefreshCw size={15} /> Try Again
+        <button
+          className="btn"
+          onClick={fetchPrediction}
+          disabled={loading}
+        >
+          <RefreshCw size={15} />
+          Try Again
         </button>
       </div>
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    return null;
+  }
 
-  const riskColor = getRiskColor(data.risk);
+  // =====================================
+  // RESULT
+  // =====================================
+
+  const risk = data.predicted_risk;
+  const riskColor = getRiskColor(risk);
 
   return (
     <div className="stack">
 
+      {/* INFORMATION */}
+
       <div className="note">
-        Live weather-based flood risk assessment for Alandi.
-        This is an initial rule-based model, not a validated flood warning.
+        <Info size={17} />
+
+        <span>
+          This page displays the prediction from your
+          machine learning model. Example input values
+          are currently being used for API testing.
+        </span>
       </div>
+
+      {/* HEADER */}
 
       <div className="row">
         <h2>Flood Risk Prediction</h2>
@@ -110,126 +228,163 @@ export default function Prediction() {
           disabled={loading}
         >
           <RefreshCw size={15} />
-          {loading ? 'Refreshing...' : 'Refresh'}
+
+          {loading ? "Predicting..." : "Refresh"}
         </button>
       </div>
 
+      {/* MAIN RISK CARD */}
+
       <div className="card">
+
         <div className="card-head">
-          <h3>Current Flood Risk - {data.location}</h3>
+          <h3>Current ML Flood Risk - Alandi</h3>
 
           <span
             style={{
               background: riskColor,
-              color: '#ffffff',
-              padding: '6px 14px',
-              borderRadius: '20px',
-              fontWeight: '600'
+              color: "#fff",
+              padding: "7px 14px",
+              borderRadius: "20px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              fontWeight: "600"
             }}
           >
-            {data.risk} Risk
+            {getRiskIcon(risk)}
+            {risk} Risk
           </span>
         </div>
 
-        <div className="big" style={{ color: riskColor }}>
-          {data.score}/100
+        <div
+          className="big"
+          style={{
+            color: riskColor,
+            fontSize: "36px"
+          }}
+        >
+          {risk}
         </div>
 
-        <p className="muted">Flood Risk Score</p>
-
-        <div className="bar">
-          <i
-            style={{
-              width: `${data.score}%`,
-              background: riskColor
-            }}
-          />
-        </div>
+        <p className="muted">
+          Machine Learning Prediction
+        </p>
 
         <p>
-          <Info size={15} /> {data.reason}
+          <Info size={15} />
+          The model has classified the supplied
+          weather and rainfall features.
         </p>
-      </div>
-
-      <div className="grid g3">
-
-        <div className="card">
-          <div className="card-head">
-            <h3><CloudRain size={17} /> Expected Rainfall</h3>
-          </div>
-          <div className="big">{data.rainfall} mm</div>
-          <p className="muted sm">Forecast daily rainfall</p>
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h3><Droplets size={17} /> Rain Probability</h3>
-          </div>
-          <div className="big">{data.rainChance}%</div>
-          <p className="muted sm">Chance of rain today</p>
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h3><Thermometer size={17} /> Temperature</h3>
-          </div>
-          <div className="big">{data.temperature} °C</div>
-          <p className="muted sm">Current temperature</p>
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h3><Droplets size={17} /> Humidity</h3>
-          </div>
-          <div className="big">{data.humidity}%</div>
-          <p className="muted sm">Current humidity</p>
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h3><CloudRain size={17} /> Current Rainfall</h3>
-          </div>
-          <div className="big">{data.currentRainfall} mm</div>
-          <p className="muted sm">Current precipitation</p>
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h3><Wind size={17} /> Wind Speed</h3>
-          </div>
-          <div className="big">{data.windSpeed} km/h</div>
-          <p className="muted sm">Current wind speed</p>
-        </div>
 
       </div>
+
+      {/* MODEL INPUT FEATURES */}
 
       <div className="card">
+
         <div className="card-head">
-          <h3><Gauge size={17} /> Why this prediction?</h3>
+          <h3>
+            <Gauge size={17} />
+            Model Input Features
+          </h3>
+        </div>
+
+        <p className="muted">
+          Example values sent to the ML model:
+        </p>
+
+        <div className="grid g3">
+
+          <div className="card">
+            <h3>
+              <Thermometer size={17} />
+              Temperature
+            </h3>
+
+            <div className="big">
+              {predictionInput.temperature_2m_c} °C
+            </div>
+          </div>
+
+          <div className="card">
+            <h3>
+              <Droplets size={17} />
+              Humidity
+            </h3>
+
+            <div className="big">
+              {predictionInput.relative_humidity_2m_percent}%
+            </div>
+          </div>
+
+          <div className="card">
+            <h3>
+              <CloudRain size={17} />
+              Rainfall
+            </h3>
+
+            <div className="big">
+              {predictionInput.rain_mm} mm
+            </div>
+          </div>
+
+        </div>
+
+        <ul className="bullets">
+          <li>
+            Precipitation: {predictionInput.precipitation_mm} mm
+          </li>
+
+          <li>
+            Soil moisture: {predictionInput.soil_moisture_0_to_7cm}
+          </li>
+
+          <li>
+            Rainfall 3 hours: {predictionInput.rainfall_3h} mm
+          </li>
+
+          <li>
+            Rainfall 6 hours: {predictionInput.rainfall_6h} mm
+          </li>
+
+          <li>
+            Rainfall 24 hours: {predictionInput.rainfall_24h} mm
+          </li>
+        </ul>
+
+      </div>
+
+      {/* MODEL INFORMATION */}
+
+      <div className="card">
+
+        <div className="card-head">
+          <h3>
+            <Info size={17} />
+            About This Prediction
+          </h3>
         </div>
 
         <p>
-          The system currently calculates flood risk using rainfall,
-          rain probability and current weather conditions.
-        </p>
-
-        <ul className="bullets">
-          <li>Expected rainfall: {data.rainfall} mm</li>
-          <li>Rain probability: {data.rainChance}%</li>
-          <li>Current rainfall: {data.currentRainfall} mm</li>
-          <li>Humidity: {data.humidity}%</li>
-          <li>Weather condition: {data.condition}</li>
-        </ul>
-
-        <p className="muted sm">
-          Last updated: {data.updatedAt}
+          The trained machine learning model predicts
+          flood risk using temperature, humidity,
+          precipitation, rainfall and soil moisture.
         </p>
 
         <p className="muted sm">
-          Risk score is a rule-based demonstration score,
-          not a statistically calibrated probability of flooding.
-          River level and water-level sensor data are not yet included.
+          The current frontend uses example input values
+          to verify the backend API. Live weather data
+          and rainfall feature calculation must be
+          connected before this can be called a live
+          flood prediction.
         </p>
+
+        <p className="muted sm">
+          This is a demonstration system and should not
+          be used as an official flood warning.
+        </p>
+
       </div>
 
     </div>
