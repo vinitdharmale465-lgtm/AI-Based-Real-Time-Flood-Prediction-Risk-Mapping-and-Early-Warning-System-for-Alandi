@@ -47,13 +47,23 @@ const localPython = path.join(
 // Set PYTHON_PATH in Render environment variables
 // if using a custom Python executable.
 
+
+const renderPython = path.join(
+    __dirname,
+    "..",
+    ".venv",
+    "bin",
+    "python"
+);
+
 const pythonExe =
     process.env.PYTHON_PATH ||
     (
         process.platform === "win32"
             ? localPython
-            : "python3"
+            : renderPython
     );
+
 
 // =====================================
 // REQUIRED FEATURES
