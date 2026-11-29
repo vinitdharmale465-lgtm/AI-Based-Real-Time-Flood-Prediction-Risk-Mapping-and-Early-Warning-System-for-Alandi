@@ -28,23 +28,42 @@ const allowedOrigins = [
   frontendOrigin,
 ].filter(Boolean);
 
+// =====================================
+// CHECK ALLOWED ORIGINS
+// =====================================
+
 function isAllowedOrigin(origin) {
-  // Allow requests that do not have an Origin header
   if (!origin) return true;
 
-  // Allow known frontend origins
+  // Allow exact production and local origins
   if (allowedOrigins.includes(origin)) {
     return true;
   }
 
-  // Allow Vercel preview deployments for this project
-  const isVercelPreview =
-    origin.startsWith(
-      "https://ai-based-real-time-flood-prediction-ivory-"
-    ) && origin.endsWith(".vercel.app");
+  try {
+    const url = new URL(origin);
 
-  return isVercelPreview;
+    // Allow Vercel deployments only for this project
+    const isProjectVercelDeployment =
+      url.protocol === "https:" &&
+      url.hostname.endsWith(".vercel.app") &&
+      (
+        url.hostname ===
+          "ai-based-real-time-flood-prediction-ivory.vercel.app" ||
+        /^ai-based-real-time-flood-prediction-risk-mapping-[a-z0-9]+\.vercel\.app$/.test(
+          url.hostname
+        )
+      );
+
+    return isProjectVercelDeployment;
+  } catch {
+    return false;
+  }
 }
+
+// =====================================
+// CORS MIDDLEWARE
+// =====================================
 
 app.use(
   cors({

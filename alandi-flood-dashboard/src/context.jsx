@@ -4,155 +4,232 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useState
-} from 'react';
+  useState,
+} from "react";
 
-import { initialAlerts, initialReports } from './data.js';
+import { initialAlerts, initialReports } from "./data.js";
 
 const Ctx = createContext(null);
 
 export const useApp = () => useContext(Ctx);
 
+// =====================================
 // BACKEND API URL
+// =====================================
+
 const API_URL = (
   import.meta.env.VITE_API_URL ||
-  'https://alandi-flood-backend.onrender.com'
-).replace(/\/+$/, '');
+  "https://alandi-flood-backend.onrender.com"
+).replace(/\/+$/, "");
 
 const AUTH_URL = `${API_URL}/api/auth`;
 
-export function AppProvider({ children }) {
+// =====================================
+// SAFE RESPONSE HANDLER
+// =====================================
 
+async function readResponse(response) {
+  const text = await response.text();
+
+  if (!text) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {
+      message: text || "Server returned an invalid response",
+    };
+  }
+}
+
+// =====================================
+// APP PROVIDER
+// =====================================
+
+export function AppProvider({ children }) {
+  // =====================================
   // THEME
+  // =====================================
+
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem('theme') || 'light';
+      return localStorage.getItem("theme") || "light";
     } catch {
-      return 'light';
+      return "light";
     }
   });
 
+  // =====================================
   // DASHBOARD DATA
+  // =====================================
+
   const [alerts, setAlerts] = useState(initialAlerts);
   const [reports, setReports] = useState(initialReports);
   const [toasts, setToasts] = useState([]);
 
+  // =====================================
   // AUTHENTICATION
+  // =====================================
+
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
+  // =====================================
   // THEME EFFECT
+  // =====================================
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
 
     try {
-      localStorage.setItem('theme', theme);
+      localStorage.setItem("theme", theme);
     } catch {
-      // Ignore storage errors
+      // Ignore localStorage errors
     }
   }, [theme]);
 
+  // =====================================
   // TOAST NOTIFICATION
-  const toast = useCallback((message, type = 'success') => {
+  // =====================================
+
+  const toast = useCallback((message, type = "success") => {
     const id = Date.now() + Math.random();
 
-    setToasts((t) => [...t, { id, message, type }]);
+    setToasts((previous) => [
+      ...previous,
+      {
+        id,
+        message,
+        type,
+      },
+    ]);
 
     setTimeout(() => {
-      setToasts((t) => t.filter((x) => x.id !== id));
+      setToasts((previous) =>
+        previous.filter((item) => item.id !== id)
+      );
     }, 3500);
   }, []);
 
+  // =====================================
   // CHECK EXISTING LOGIN SESSION
+  // =====================================
+
   const checkAuth = useCallback(async () => {
     try {
       const response = await fetch(`${AUTH_URL}/me`, {
-        method: 'GET',
-        credentials: 'include'
+        method: "GET",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+        },
       });
+
+      const data = await readResponse(response);
 
       if (!response.ok) {
         setUser(null);
         return null;
       }
 
-      const data = await response.json();
+      setUser(data.user || null);
 
-      console.log('Logged-in user:', data.user);
-
-      setUser(data.user);
-      return data.user;
-
+      return data.user || null;
     } catch (error) {
-      console.error('Authentication Error:', error);
-      setUser(null);
-      return null;
+      console.error("Authentication Error:", error);
 
+      setUser(null);
+
+      return null;
     } finally {
       setAuthLoading(false);
     }
   }, []);
 
+  // =====================================
   // CHECK SESSION WHEN APP STARTS
+  // =====================================
+
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
 
+  // =====================================
   // LOGIN
+  // =====================================
+
   const login = async (email, password) => {
     const response = await fetch(`${AUTH_URL}/login`, {
-      method: 'POST',
+      method: "POST",
+      credentials: "include",
       headers: {
-        'Content-Type': 'application/json'
+        "Content-Type": "application/json",
+        Accept: "application/json",
       },
-      credentials: 'include',
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({
+        email,
+        password,
+      }),
     });
 
-    const data = await response.json();
+    const data = await readResponse(response);
 
     if (!response.ok) {
-      throw new Error(data.message || 'Login failed');
+      throw new Error(data.message || "Login failed");
     }
 
-    console.log('Login user:', data.user);
-
-    setUser(data.user);
+    setUser(data.user || null);
 
     return data;
   };
 
+  // =====================================
   // SIGNUP
+  // =====================================
+
   const signup = async (name, email, password) => {
     const response = await fetch(`${AUTH_URL}/signup`, {
-      method: 'POST',
+      method: "POST",
+      credentials: "include",
       headers: {
-        'Content-Type': 'application/json'
+        "Content-Type": "application/json",
+        Accept: "application/json",
       },
-      credentials: 'include',
-      body: JSON.stringify({ name, email, password })
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+      }),
     });
 
-    const data = await response.json();
+    const data = await readResponse(response);
 
     if (!response.ok) {
-      throw new Error(data.message || 'Signup failed');
+      throw new Error(data.message || "Signup failed");
     }
 
     return data;
   };
 
+  // =====================================
   // LOGOUT
+  // =====================================
+
   const logout = async () => {
     const response = await fetch(`${AUTH_URL}/logout`, {
-      method: 'POST',
-      credentials: 'include'
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+      },
     });
 
-    const data = await response.json();
+    const data = await readResponse(response);
 
     if (!response.ok) {
-      throw new Error(data.message || 'Logout failed');
+      throw new Error(data.message || "Logout failed");
     }
 
     setUser(null);
@@ -160,11 +237,17 @@ export function AppProvider({ children }) {
     return data;
   };
 
+  // =====================================
   // CONTEXT VALUES
+  // =====================================
+
   const value = {
     theme,
+
     toggleTheme: () =>
-      setTheme((t) => (t === 'light' ? 'dark' : 'light')),
+      setTheme((currentTheme) =>
+        currentTheme === "light" ? "dark" : "light"
+      ),
 
     alerts,
     setAlerts,
@@ -176,24 +259,30 @@ export function AppProvider({ children }) {
 
     user,
     setUser,
+
     authLoading,
     checkAuth,
+
     login,
     signup,
-    logout
+    logout,
   };
+
+  // =====================================
+  // PROVIDER
+  // =====================================
 
   return (
     <Ctx.Provider value={value}>
       {children}
 
       <div className="toasts" aria-live="polite">
-        {toasts.map((t) => (
+        {toasts.map((item) => (
           <div
-            key={t.id}
-            className={`toast ${t.type}`}
+            key={item.id}
+            className={`toast ${item.type}`}
           >
-            {t.message}
+            {item.message}
           </div>
         ))}
       </div>
