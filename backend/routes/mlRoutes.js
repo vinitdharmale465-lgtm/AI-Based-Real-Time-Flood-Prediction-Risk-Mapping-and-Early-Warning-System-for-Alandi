@@ -1,3 +1,4 @@
+
 const express = require("express");
 const { spawn } = require("child_process");
 const path = require("path");
@@ -9,36 +10,50 @@ const router = express.Router();
 // PROJECT PATHS
 // =====================================
 
-// backend/routes/mlRoutes.js -> project root
+// backend/routes/mlRoutes.js
+// Project root: alandi-flood-dashboard
+
 const projectRoot = path.resolve(__dirname, "../..");
 
-// Python ML folder
-const mlDir = path.join(projectRoot, "ml");
+// Actual ML folder:
+// projectRoot/alandi-flood-dashboard/ml
+
+const mlDir = path.join(
+    projectRoot,
+    "alandi-flood-dashboard",
+    "ml"
+);
 
 // Python prediction script
-const predictScript = path.join(mlDir, "predict.py");
+const predictScript = path.join(
+    mlDir,
+    "predict.py"
+);
 
 // =====================================
 // PYTHON EXECUTABLE
 // =====================================
 
-// Local Windows:
-// ml-env/Scripts/python.exe
-//
-// Render/Linux:
+// Local Windows Python environment
+const localPython = path.join(
+    projectRoot,
+    "alandi-flood-dashboard",
+    "ml-env",
+    "Scripts",
+    "python.exe"
+);
+
+// Render/Linux Python
 // Set PYTHON_PATH in Render environment variables
-// to the actual Python executable path.
+// if using a custom Python executable.
 
 const pythonExe =
     process.env.PYTHON_PATH ||
-    (process.platform === "win32"
-        ? path.join(
-              projectRoot,
-              "ml-env",
-              "Scripts",
-              "python.exe"
-          )
-        : "python3");
+    (
+        process.platform === "win32"
+            ? localPython
+            : "python3"
+    );
 
 // =====================================
 // REQUIRED FEATURES
@@ -60,6 +75,7 @@ const requiredFeatures = [
 // =====================================
 
 router.post("/predict-risk", (req, res) => {
+
     const inputData = req.body;
 
     // ---------------------------------
@@ -82,6 +98,7 @@ router.post("/predict-risk", (req, res) => {
     // ---------------------------------
 
     for (const feature of requiredFeatures) {
+
         if (
             inputData[feature] === undefined ||
             inputData[feature] === null ||
@@ -96,10 +113,13 @@ router.post("/predict-risk", (req, res) => {
     }
 
     // ---------------------------------
-    // Check ML files
+    // Check ML folder
     // ---------------------------------
 
     if (!fs.existsSync(mlDir)) {
+
+        console.error("ML folder not found:", mlDir);
+
         return res.status(500).json({
             success: false,
             error: "ML folder not found",
@@ -107,11 +127,53 @@ router.post("/predict-risk", (req, res) => {
         });
     }
 
+    // ---------------------------------
+    // Check prediction script
+    // ---------------------------------
+
     if (!fs.existsSync(predictScript)) {
+
+        console.error(
+            "Prediction script not found:",
+            predictScript
+        );
+
         return res.status(500).json({
             success: false,
             error: "Python prediction script not found",
             scriptPath: predictScript
+        });
+    }
+
+    // ---------------------------------
+    // Check model files
+    // ---------------------------------
+
+    const modelFile = path.join(
+        mlDir,
+        "flood_risk_model.pkl"
+    );
+
+    const encoderFile = path.join(
+        mlDir,
+        "risk_encoder.pkl"
+    );
+
+    if (!fs.existsSync(modelFile)) {
+
+        return res.status(500).json({
+            success: false,
+            error: "Flood risk model file not found",
+            modelPath: modelFile
+        });
+    }
+
+    if (!fs.existsSync(encoderFile)) {
+
+        return res.status(500).json({
+            success: false,
+            error: "Risk encoder file not found",
+            encoderPath: encoderFile
         });
     }
 
@@ -122,6 +184,7 @@ router.post("/predict-risk", (req, res) => {
     let python;
 
     try {
+
         python = spawn(
             pythonExe,
             [predictScript],
@@ -131,13 +194,24 @@ router.post("/predict-risk", (req, res) => {
                 env: process.env
             }
         );
+
     } catch (error) {
+
+        console.error(
+            "Python process error:",
+            error.message
+        );
+
         return res.status(500).json({
             success: false,
             error: "Failed to start Python process",
             details: error.message
         });
     }
+
+    // ---------------------------------
+    // Store Python output
+    // ---------------------------------
 
     let output = "";
     let errorOutput = "";
@@ -164,18 +238,25 @@ router.post("/predict-risk", (req, res) => {
     // ---------------------------------
 
     python.on("error", (error) => {
+
         if (responded) return;
 
         responded = true;
 
+        console.error(
+            "Python executable error:",
+            error.message
+        );
+
         let errorMessage =
-            "Could not start Python: " + error.message;
+            "Could not start Python: " +
+            error.message;
 
         if (error.code === "ENOENT") {
+
             errorMessage =
                 "Python executable was not found. " +
-                "Install Python on the server and set " +
-                "PYTHON_PATH to the Python executable.";
+                "Install Python on the server and configure PYTHON_PATH.";
         }
 
         return res.status(500).json({
@@ -190,12 +271,19 @@ router.post("/predict-risk", (req, res) => {
     // ---------------------------------
 
     python.on("close", (code) => {
+
         if (responded) return;
 
         responded = true;
 
         // Python returned an error
         if (code !== 0) {
+
+            console.error(
+                "Python prediction failed:",
+                errorOutput
+            );
+
             return res.status(500).json({
                 success: false,
                 error:
@@ -210,14 +298,27 @@ router.post("/predict-risk", (req, res) => {
         // ---------------------------------
 
         try {
-            const result = JSON.parse(output.trim());
+
+            const result = JSON.parse(
+                output.trim()
+            );
 
             if (!result.success) {
-                return res.status(500).json(result);
+
+                return res.status(500).json(
+                    result
+                );
             }
 
             return res.json(result);
+
         } catch (error) {
+
+            console.error(
+                "Invalid Python response:",
+                output
+            );
+
             return res.status(500).json({
                 success: false,
                 error: "Invalid response from Python ML model",
@@ -232,13 +333,18 @@ router.post("/predict-risk", (req, res) => {
     // ---------------------------------
 
     python.stdin.on("error", (error) => {
+
         if (responded) return;
 
         errorOutput += error.message;
     });
 
-    python.stdin.write(JSON.stringify(inputData));
+    python.stdin.write(
+        JSON.stringify(inputData)
+    );
+
     python.stdin.end();
+
 });
 
 module.exports = router;
