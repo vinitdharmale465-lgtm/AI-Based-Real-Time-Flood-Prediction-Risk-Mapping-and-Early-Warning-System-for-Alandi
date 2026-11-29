@@ -11,6 +11,9 @@ require("dotenv").config({ path: __dirname + "/.env" });
 
 const app = express();
 
+// Important for secure cookies behind Render's proxy
+app.set("trust proxy", 1);
+
 // =====================================
 // CORS CONFIGURATION
 // =====================================
@@ -26,17 +29,19 @@ const allowedOrigins = [
 ].filter(Boolean);
 
 function isAllowedOrigin(origin) {
+  // Allow requests that do not have an Origin header
   if (!origin) return true;
 
+  // Allow known frontend origins
   if (allowedOrigins.includes(origin)) {
     return true;
   }
 
   // Allow Vercel preview deployments for this project
   const isVercelPreview =
-    /^https:\/\/ai-based-real-time-flood-prediction(?:-risk-mapping)?-[a-z0-9]+\.vercel\.app$/.test(
-      origin
-    );
+    origin.startsWith(
+      "https://ai-based-real-time-flood-prediction-ivory-"
+    ) && origin.endsWith(".vercel.app");
 
   return isVercelPreview;
 }
@@ -52,9 +57,22 @@ app.use(
 
       return callback(new Error("Not allowed by CORS"));
     },
+
     credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+
+    methods: [
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS",
+    ],
+
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+    ],
   })
 );
 
@@ -131,7 +149,9 @@ app.use((err, req, res, next) => {
 const MONGO_URI = process.env.MONGO_URI;
 
 if (!MONGO_URI) {
-  console.error("MongoDB URI is missing in environment variables");
+  console.error(
+    "MongoDB URI is missing in environment variables"
+  );
 } else {
   mongoose
     .connect(MONGO_URI)
@@ -139,7 +159,10 @@ if (!MONGO_URI) {
       console.log("MongoDB Connected Successfully");
     })
     .catch((error) => {
-      console.error("MongoDB Connection Error:", error.message);
+      console.error(
+        "MongoDB Connection Error:",
+        error.message
+      );
     });
 }
 
