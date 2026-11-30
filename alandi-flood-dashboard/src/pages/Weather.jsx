@@ -1,10 +1,42 @@
+import { useEffect, useState } from 'react';
 
-import { useEffect, useState } from "react";
+import {
+  Thermometer,
+  Droplets,
+  CloudRain,
+  Wind,
+  Gauge,
+  Eye,
+  Cloud,
+  Sun
+} from 'lucide-react';
 
-const API_URL = "https://alandi-flood-backend.onrender.com";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip
+} from 'recharts';
 
-async function fetchJSON(url) {
-  const response = await fetch(url);
+import {
+  StatCard,
+  ChartCard,
+  axis,
+  tip
+} from '../components/ui.jsx';
+
+import {
+  getHourlyRainfall,
+  getDailyRainfall
+} from '../services/api.js';
+
+const API_URL = 'https://alandi-flood-backend.onrender.com';
+
+async function fetchJSON(url, options = {}) {
+  const response = await fetch(url, options);
   const text = await response.text();
 
   let data;
@@ -13,15 +45,13 @@ async function fetchJSON(url) {
     data = JSON.parse(text);
   } catch {
     throw new Error(
-      `Backend returned invalid JSON. Status: ${response.status}`
+      `Backend returned non-JSON response. Status: ${response.status}. URL: ${url}`
     );
   }
 
   if (!response.ok) {
     throw new Error(
-      data.message ||
-      data.error ||
-      `Request failed: ${response.status}`
+      data.message || data.error || `Request failed: ${response.status}`
     );
   }
 
@@ -29,315 +59,740 @@ async function fetchJSON(url) {
 }
 
 export default function Weather() {
-  const [weather, setWeather] = useState(null);
-  const [forecast, setForecast] = useState(null);
+  const [weatherData, setWeatherData] = useState(null);
+  const [forecastData, setForecastData] = useState([]);
+
+  const [hourlyData, setHourlyData] = useState([]);
+  const [dailyData, setDailyData] = useState([]);
+
+  const [mlPrediction, setMlPrediction] = useState(null);
+  const [mlLoading, setMlLoading] = useState(false);
+  const [mlError, setMlError] = useState('');
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [forecastLoading, setForecastLoading] = useState(true);
+  const [historicalLoading, setHistoricalLoading] = useState(true);
 
-  async function fetchWeather() {
-    setLoading(true);
-    setError("");
+  const [error, setError] = useState('');
+  const [forecastError, setForecastError] = useState('');
+  const [historicalError, setHistoricalError] = useState('');
 
+  // Current weather API
+  const fetchWeather = async () => {
     try {
-      const [currentData, forecastData] = await Promise.all([
-        fetchJSON(`${API_URL}/api/weather/current`),
-        fetchJSON(`${API_URL}/api/weather/forecast`)
-      ]);
-
-      setWeather(currentData);
-      setForecast(forecastData);
-    } catch (err) {
-      setError(
-        err.message || "Unable to load weather data"
+      const data = await fetchJSON(
+        `${API_URL}/api/weather/current`
       );
+
+      setWeatherData(data);
+      setError('');
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
-  }
+  };
 
+  // Weather forecast API
+  const fetchForecast = async () => {
+    try {
+      const data = await fetchJSON(
+        `${API_URL}/api/weather/forecast`
+      );
+
+      setForecastData(data.forecast || []);
+      setForecastError('');
+    } catch (err) {
+      setForecastError(err.message);
+    } finally {
+      setForecastLoading(false);
+    }
+  };
+
+  // Historical hourly and daily rainfall APIs
+  const fetchHistoricalRainfall = async () => {
+    try {
+      const [hourly, daily] = await Promise.all([
+        getHourlyRainfall(),
+        getDailyRainfall()
+      ]);
+
+      setHourlyData(hourly.hourly || []);
+      setDailyData(daily.daily || []);
+
+      setHistoricalError('');
+    } catch (err) {
+      setHistoricalError(err.message);
+    } finally {
+      setHistoricalLoading(false);
+    }
+  };
+
+  // Machine Learning flood risk prediction API
+  const fetchMlPrediction = async () => {
+    if (!weatherData) return;
+
+    try {
+      setMlLoading(true);
+      setMlError('');
+
+      const w = weatherData;
+
+      const inputData = {
+        temperature_2m_c: Number(w.temperature ?? 0),
+
+        relative_humidity_2m_percent: Number(w.humidity ?? 0),
+
+        precipitation_mm: Number(
+          w.precipitation ?? w.rainfall ?? 0
+        ),
+
+        rain_mm: Number(w.rain ?? w.rainfall ?? 0),
+
+        // Temporary fallback.
+        // Replace with actual sensor/API soil moisture.
+        soil_moisture_0_to_7cm: Number(
+          w.soilMoisture ?? 0.35
+        ),
+
+        // Replace these fallbacks with actual rainfall totals.
+        rainfall_3h: Number(w.rainfall3h ?? 0),
+        rainfall_6h: Number(w.rainfall6h ?? 0),
+        rainfall_24h: Number(w.rainfall24h ?? 0)
+      };
+
+      const result = await fetchJSON(
+        `${API_URL}/api/predict-risk`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(inputData)
+        }
+      );
+
+      if (!result.success) {
+        throw new Error(
+          result.error || 'ML prediction failed'
+        );
+      }
+
+      setMlPrediction(result.predicted_risk);
+
+    } catch (err) {
+      setMlError(err.message);
+      setMlPrediction(null);
+    } finally {
+      setMlLoading(false);
+    }
+  };
+
+  // Load all data
   useEffect(() => {
     fetchWeather();
+    fetchForecast();
+    fetchHistoricalRainfall();
+
+    const interval = setInterval(() => {
+      fetchWeather();
+      fetchForecast();
+    }, 10 * 60 * 1000);
+
+    return () => clearInterval(interval);
   }, []);
 
-  function formatLabel(key) {
-    return key
-      .replaceAll("_", " ")
-      .replace(/\b\w/g, (letter) => letter.toUpperCase());
-  }
-
-  function formatValue(value) {
-    if (value === null || value === undefined) {
-      return "N/A";
+  // Run ML prediction whenever current weather changes
+  useEffect(() => {
+    if (weatherData) {
+      fetchMlPrediction();
     }
+  }, [weatherData]);
 
-    if (typeof value === "object") {
-      return JSON.stringify(value);
-    }
+  const w = weatherData;
 
-    return String(value);
-  }
-
-  function renderWeatherData(data) {
-    if (!data || typeof data !== "object") {
-      return <p>No weather data available.</p>;
-    }
-
-    // If the API returns an array, display each item.
-    if (Array.isArray(data)) {
-      return (
-        <div className="weather-grid">
-          {data.map((item, index) => (
-            <div className="weather-card" key={index}>
-              <h3>Forecast {index + 1}</h3>
-
-              {typeof item === "object" && item !== null
-                ? Object.entries(item).map(([key, value]) => (
-                    <p key={key}>
-                      <span>{formatLabel(key)}:</span>{" "}
-                      <strong>{formatValue(value)}</strong>
-                    </p>
-                  ))
-                : <strong>{formatValue(item)}</strong>}
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    // If the API returns an object, display its properties.
-    return (
-      <div className="weather-grid">
-        {Object.entries(data).map(([key, value]) => (
-          <div className="weather-card" key={key}>
-            <span className="weather-label">
-              {formatLabel(key)}
-            </span>
-
-            <strong className="weather-value">
-              {formatValue(value)}
-            </strong>
-          </div>
-        ))}
-      </div>
+  // Forecast chart data
+  const chartData = forecastData.map((item) => {
+    const date = new Date(
+      String(item.time).replace(' ', 'T')
     );
-  }
+
+    return {
+      time: isNaN(date.getTime())
+        ? item.time
+        : date.toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit'
+          }),
+      rainfall: item.rainfall,
+      probability: item.rainProbability
+    };
+  });
+
+  // Historical hourly chart data
+  const hourlyChartData = [...hourlyData]
+    .reverse()
+    .map((item) => ({
+      time: item.timeIst || item.timestamp,
+      rainfall: item.rain
+    }));
+
+  // Historical daily chart data
+  const dailyChartData = [...dailyData]
+    .reverse()
+    .map((item) => ({
+      date: item.dateIst || item.date,
+      rainfall: item.rainSum
+    }));
+
+  // ML risk color
+  const getRiskColor = (risk) => {
+    const value = String(risk || '').toLowerCase();
+
+    if (value.includes('severe')) return '#DC2626';
+    if (value.includes('high')) return '#EA580C';
+    if (value.includes('moderate')) return '#D97706';
+    if (value.includes('low')) return '#16A34A';
+
+    return '#64748B';
+  };
 
   return (
-    <div className="weather-page">
-      <div className="weather-header">
-        <div>
-          <h1>Live Weather</h1>
-          <p>
-            Weather information for Alandi
-          </p>
-        </div>
+    <div className="stack">
 
-        <button
-          className="weather-refresh"
-          onClick={fetchWeather}
-          disabled={loading}
-        >
-          {loading ? "Loading..." : "Refresh Weather"}
-        </button>
-      </div>
-
+      {/* Loading and errors */}
       {loading && (
-        <div className="weather-loading">
-          <div className="weather-spinner"></div>
-          <p>Loading weather data...</p>
-        </div>
+        <p className="muted">
+          Loading current weather...
+        </p>
       )}
 
       {error && (
-        <div className="weather-error">
-          <h3>Weather Data Error</h3>
-          <p>{error}</p>
+        <p className="err">
+          Weather Error: {error}
+        </p>
+      )}
 
-          <button onClick={fetchWeather}>
-            Try Again
-          </button>
+      {/* Current weather cards */}
+      <div className="grid g4">
+
+        <StatCard
+          icon={Thermometer}
+          label="Temperature"
+          value={w ? Number(w.temperature).toFixed(1) : '--'}
+          unit="°C"
+          tone="warn"
+        />
+
+        <StatCard
+          icon={Droplets}
+          label="Humidity"
+          value={w ? w.humidity : '--'}
+          unit="%"
+        />
+
+        <StatCard
+          icon={CloudRain}
+          label="Rainfall"
+          value={
+            w && w.rainfall != null
+              ? w.rainfall
+              : '--'
+          }
+          unit=" mm"
+        />
+
+        <StatCard
+          icon={Wind}
+          label="Wind Speed"
+          value={
+            w
+              ? (w.windSpeed * 3.6).toFixed(1)
+              : '--'
+          }
+          unit=" km/h"
+          tone="safe"
+        />
+
+      </div>
+
+      {/* ML Flood Risk Prediction */}
+      <section className="card">
+
+        <div className="card-head">
+          <h3>AI Flood Risk Prediction</h3>
         </div>
-      )}
 
-      {!loading && !error && (
-        <>
-          <section className="weather-section">
-            <h2>Current Weather</h2>
-            <p className="weather-section-description">
-              Latest weather conditions in Alandi
+        {mlLoading && (
+          <p className="muted">
+            Machine Learning model is predicting flood risk...
+          </p>
+        )}
+
+        {mlError && (
+          <p className="err">
+            Prediction Error: {mlError}
+          </p>
+        )}
+
+        {!mlLoading && !mlError && mlPrediction && (
+          <div
+            style={{
+              padding: '20px',
+              borderRadius: '12px',
+              background: 'var(--surface)',
+              border: '1px solid var(--line)'
+            }}
+          >
+
+            <p className="muted">
+              Predicted Flood Risk Level
             </p>
 
-            {renderWeatherData(weather)}
-          </section>
+            <h2
+              style={{
+                color: getRiskColor(mlPrediction),
+                fontSize: '32px',
+                margin: '10px 0'
+              }}
+            >
+              {String(mlPrediction).toUpperCase()}
+            </h2>
 
-          <section className="weather-section">
-            <h2>Weather Forecast</h2>
-            <p className="weather-section-description">
-              Weather forecast information
+            <p className="muted sm">
+              Prediction generated using the Random Forest
+              Machine Learning model.
             </p>
 
-            {renderWeatherData(forecast)}
-          </section>
-        </>
-      )}
+          </div>
+        )}
 
-      <style>{`
-        .weather-page {
-          min-height: 100vh;
-          padding: 24px;
-          background: #0f172a;
-          color: #f8fafc;
-          font-family: Arial, sans-serif;
-          box-sizing: border-box;
-        }
+        <p className="muted sm">
+          Prototype prediction only. Some input values currently
+          use temporary fallback values. This is not an official
+          flood warning.
+        </p>
 
-        .weather-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 20px;
-          flex-wrap: wrap;
-          margin-bottom: 30px;
-        }
+        <button
+          className="btn"
+          onClick={fetchMlPrediction}
+          disabled={mlLoading || !weatherData}
+        >
+          {mlLoading ? 'Predicting...' : 'Refresh ML Prediction'}
+        </button>
 
-        .weather-header h1 {
-          margin: 0 0 10px;
-          font-size: 30px;
-        }
+      </section>
 
-        .weather-header p {
-          margin: 0;
-          color: #94a3b8;
-        }
+      {/* Additional weather information */}
+      <div className="grid g3">
 
-        .weather-refresh {
-          padding: 12px 20px;
-          border: none;
-          border-radius: 8px;
-          background: #2563eb;
-          color: white;
-          font-weight: bold;
-          cursor: pointer;
-        }
+        <StatCard
+          icon={Sun}
+          label="Conditions"
+          value={w ? w.condition : '--'}
+          hint="WeatherAPI data"
+        />
 
-        .weather-refresh:hover {
-          background: #1d4ed8;
-        }
+        <StatCard
+          icon={Gauge}
+          label="Pressure"
+          value={w ? w.pressure : '--'}
+          unit=" hPa"
+        />
 
-        .weather-refresh:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
-        }
-
-        .weather-section {
-          margin-top: 30px;
-        }
-
-        .weather-section h2 {
-          margin-bottom: 8px;
-          font-size: 24px;
-        }
-
-        .weather-section-description {
-          color: #94a3b8;
-          margin-bottom: 20px;
-        }
-
-        .weather-grid {
-          display: grid;
-          grid-template-columns: repeat(
-            auto-fit,
-            minmax(180px, 1fr)
-          );
-          gap: 16px;
-        }
-
-        .weather-card {
-          background: #1e293b;
-          border: 1px solid #334155;
-          border-radius: 12px;
-          padding: 20px;
-          overflow-wrap: anywhere;
-        }
-
-        .weather-label {
-          display: block;
-          color: #94a3b8;
-          margin-bottom: 12px;
-          text-transform: capitalize;
-        }
-
-        .weather-value {
-          font-size: 20px;
-          color: #f8fafc;
-        }
-
-        .weather-card p {
-          color: #cbd5e1;
-          line-height: 1.6;
-        }
-
-        .weather-card p span {
-          text-transform: capitalize;
-          color: #94a3b8;
-        }
-
-        .weather-loading {
-          text-align: center;
-          padding: 50px 20px;
-          color: #94a3b8;
-        }
-
-        .weather-spinner {
-          width: 35px;
-          height: 35px;
-          border: 4px solid #334155;
-          border-top: 4px solid #3b82f6;
-          border-radius: 50%;
-          margin: 0 auto 15px;
-          animation: weather-spin 1s linear infinite;
-        }
-
-        @keyframes weather-spin {
-          to {
-            transform: rotate(360deg);
+        <StatCard
+          icon={Eye}
+          label="Visibility"
+          value={
+            w && w.visibility != null
+              ? (w.visibility / 1000).toFixed(1)
+              : '--'
           }
-        }
+          unit=" km"
+        />
 
-        .weather-error {
-          margin-top: 20px;
-          padding: 20px;
-          background: #7f1d1d;
-          border: 1px solid #ef4444;
-          border-radius: 10px;
-          color: white;
-        }
+      </div>
 
-        .weather-error button {
-          padding: 10px 18px;
-          margin-top: 10px;
-          border: none;
-          border-radius: 6px;
-          background: #dc2626;
-          color: white;
-          cursor: pointer;
-        }
+      {/* Rainfall forecast chart */}
+      <ChartCard
+        title="Rainfall Forecast"
+        sub="Next 24 hours | 3-hour intervals | Alandi"
+        height={300}
+      >
 
-        @media (max-width: 600px) {
-          .weather-page {
-            padding: 16px;
-          }
+        {forecastLoading && (
+          <p className="muted">
+            Loading forecast...
+          </p>
+        )}
 
-          .weather-header h1 {
-            font-size: 24px;
-          }
+        {forecastError && (
+          <p className="err">{forecastError}</p>
+        )}
 
-          .weather-grid {
-            grid-template-columns: 1fr;
-          }
-        }
-      `}</style>
+        {!forecastLoading &&
+          !forecastError &&
+          chartData.some(item => item.rainfall != null) && (
+
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+
+                <CartesianGrid
+                  stroke="var(--line)"
+                  vertical={false}
+                />
+
+                <XAxis
+                  dataKey="time"
+                  {...axis}
+                  interval={0}
+                  angle={-25}
+                  textAnchor="end"
+                  height={65}
+                />
+
+                <YAxis {...axis} unit=" mm" />
+
+                <Tooltip {...tip} />
+
+                <Bar
+                  dataKey="rainfall"
+                  name="Rainfall (mm)"
+                  fill="#2563EB"
+                  radius={[4, 4, 0, 0]}
+                />
+
+              </BarChart>
+            </ResponsiveContainer>
+
+          )}
+
+        {!forecastLoading &&
+          !forecastError &&
+          (chartData.length === 0 ||
+            chartData.every(item => item.rainfall == null)) && (
+            <p className="muted">
+              Rainfall data is unavailable for these intervals.
+            </p>
+          )}
+
+      </ChartCard>
+
+      {/* Rain probability chart */}
+      <ChartCard
+        title="Rain Probability Forecast"
+        sub="Probability of precipitation | Next 24 hours"
+        height={300}
+      >
+
+        {forecastLoading && (
+          <p className="muted">
+            Loading rain probability...
+          </p>
+        )}
+
+        {forecastError && (
+          <p className="err">{forecastError}</p>
+        )}
+
+        {!forecastLoading &&
+          !forecastError &&
+          chartData.some(item => item.probability != null) && (
+
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+
+                <CartesianGrid
+                  stroke="var(--line)"
+                  vertical={false}
+                />
+
+                <XAxis
+                  dataKey="time"
+                  {...axis}
+                  interval={0}
+                  angle={-25}
+                  textAnchor="end"
+                  height={65}
+                />
+
+                <YAxis
+                  {...axis}
+                  domain={[0, 100]}
+                  unit="%"
+                />
+
+                <Tooltip {...tip} />
+
+                <Bar
+                  dataKey="probability"
+                  name="Rain Probability"
+                  fill="#0D9488"
+                  radius={[4, 4, 0, 0]}
+                />
+
+              </BarChart>
+            </ResponsiveContainer>
+
+          )}
+
+        {!forecastLoading &&
+          !forecastError &&
+          (chartData.length === 0 ||
+            chartData.every(item => item.probability == null)) && (
+            <p className="muted">
+              Rain probability data is unavailable.
+            </p>
+          )}
+
+      </ChartCard>
+
+      {/* Historical hourly rainfall chart */}
+      <ChartCard
+        title="Historical Hourly Rainfall"
+        sub="MongoDB historical dataset | Alandi"
+        height={350}
+      >
+
+        {historicalLoading && (
+          <p className="muted">
+            Loading hourly rainfall data...
+          </p>
+        )}
+
+        {historicalError && (
+          <p className="err">{historicalError}</p>
+        )}
+
+        {!historicalLoading &&
+          !historicalError &&
+          hourlyChartData.length > 0 && (
+
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={hourlyChartData}>
+
+                <CartesianGrid
+                  stroke="var(--line)"
+                  vertical={false}
+                />
+
+                <XAxis
+                  dataKey="time"
+                  {...axis}
+                  interval="preserveStartEnd"
+                  minTickGap={30}
+                />
+
+                <YAxis {...axis} unit=" mm" />
+
+                <Tooltip {...tip} />
+
+                <Bar
+                  dataKey="rainfall"
+                  name="Hourly Rainfall"
+                  fill="#0891B2"
+                  radius={[3, 3, 0, 0]}
+                />
+
+              </BarChart>
+            </ResponsiveContainer>
+
+          )}
+
+        {!historicalLoading &&
+          !historicalError &&
+          hourlyChartData.length === 0 && (
+            <p className="muted">
+              No hourly rainfall records found.
+            </p>
+          )}
+
+      </ChartCard>
+
+      {/* Historical daily rainfall chart */}
+      <ChartCard
+        title="Historical Daily Rainfall"
+        sub="Daily rainfall records from MongoDB | Alandi"
+        height={350}
+      >
+
+        {historicalLoading && (
+          <p className="muted">
+            Loading daily rainfall data...
+          </p>
+        )}
+
+        {historicalError && (
+          <p className="err">{historicalError}</p>
+        )}
+
+        {!historicalLoading &&
+          !historicalError &&
+          dailyChartData.length > 0 && (
+
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={dailyChartData}>
+
+                <CartesianGrid
+                  stroke="var(--line)"
+                  vertical={false}
+                />
+
+                <XAxis
+                  dataKey="date"
+                  {...axis}
+                  interval="preserveStartEnd"
+                  minTickGap={30}
+                />
+
+                <YAxis {...axis} unit=" mm" />
+
+                <Tooltip {...tip} />
+
+                <Bar
+                  dataKey="rainfall"
+                  name="Daily Rainfall"
+                  fill="#7C3AED"
+                  radius={[3, 3, 0, 0]}
+                />
+
+              </BarChart>
+            </ResponsiveContainer>
+
+          )}
+
+        {!historicalLoading &&
+          !historicalError &&
+          dailyChartData.length === 0 && (
+            <p className="muted">
+              No daily rainfall records found.
+            </p>
+          )}
+
+      </ChartCard>
+
+      {/* Forecast details */}
+      <section className="card">
+
+        <div className="card-head">
+          <h3>Rainfall Forecast Details</h3>
+        </div>
+
+        {forecastLoading && (
+          <p className="muted">
+            Loading forecast details...
+          </p>
+        )}
+
+        {forecastError && (
+          <p className="err">{forecastError}</p>
+        )}
+
+        {!forecastLoading &&
+          !forecastError &&
+          forecastData.map((item, index) => (
+
+            <div
+              key={index}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1fr) auto',
+                alignItems: 'center',
+                gap: '16px',
+                padding: '12px 0',
+                borderBottom: '1px solid var(--line)'
+              }}
+            >
+
+              <div>
+                <b>{item.time}</b>
+
+                <p className="muted sm">
+                  {item.condition || 'Weather forecast'}
+                </p>
+              </div>
+
+              <div style={{ textAlign: 'right' }}>
+
+                <b>
+                  {item.rainfall != null
+                    ? `${item.rainfall} mm`
+                    : 'Rainfall unavailable'}
+                </b>
+
+                <p className="muted sm">
+                  Temperature: {item.temperature ?? '--'} °C
+                </p>
+
+                <p className="muted sm">
+                  Rain probability:{' '}
+                  {item.rainProbability != null
+                    ? `${Number(item.rainProbability).toFixed(0)}%`
+                    : 'Unavailable'}
+                </p>
+
+              </div>
+
+            </div>
+
+          ))}
+
+        <p className="muted sm">
+          Rainfall represents accumulated precipitation
+          over each 3-hour interval. Rain probability is
+          a separate forecast measurement.
+        </p>
+
+      </section>
+
+      {/* Weather statistics */}
+      <section className="card">
+
+        <div className="card-head">
+          <h3>Weather Statistics</h3>
+        </div>
+
+        <div className="grid g3 plain">
+
+          <p>
+            <Cloud size={16} />
+            Cloud Cover:
+            <b>{w ? ` ${w.clouds}%` : ' --'}</b>
+          </p>
+
+          <p>
+            <CloudRain size={16} />
+            Rainfall:
+            <b>
+              {w && w.rainfall != null
+                ? ` ${w.rainfall} mm`
+                : ' Unavailable'}
+            </b>
+          </p>
+
+          <p>
+            <Wind size={16} />
+            Wind Direction:
+            <b>
+              {w && w.windDirection != null
+                ? ` ${w.windDirection}°`
+                : ' --'}
+            </b>
+          </p>
+
+        </div>
+
+        {w && w.lastUpdated && (
+          <p className="muted sm">
+            Last provider update:{' '}
+            {new Date(w.lastUpdated * 1000).toLocaleString()}
+          </p>
+        )}
+
+      </section>
+
     </div>
   );
 }
