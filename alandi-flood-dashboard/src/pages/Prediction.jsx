@@ -13,11 +13,17 @@ import {
   Activity
 } from "lucide-react";
 
-// Render backend ML prediction API
+// =====================================
+// RENDER BACKEND ML PREDICTION API
+// =====================================
+
 const API_URL =
   "https://alandi-flood-backend.onrender.com/api/predict-risk";
 
-// Temporary example values for API testing
+// =====================================
+// TEMPORARY EXAMPLE VALUES
+// =====================================
+
 const predictionInput = {
   temperature_2m_c: 25,
   relative_humidity_2m_percent: 80,
@@ -66,30 +72,30 @@ export default function Prediction() {
       if (!response.ok) {
         throw new Error(
           result.error ||
-          result.message ||
-          `Prediction failed. Status: ${response.status}`
+            result.message ||
+            `Prediction failed. Status: ${response.status}`
         );
       }
 
       if (
         result.success !== true ||
-        !result.predicted_risk
+        result.predicted_risk === undefined ||
+        result.predicted_risk === null
       ) {
         throw new Error(
           result.error ||
-          "ML model did not return a risk prediction"
+            result.message ||
+            "ML model did not return a risk prediction"
         );
       }
 
       setData(result);
-
     } catch (err) {
       console.error("Flood prediction error:", err);
 
       setError(
         err.message || "Unable to connect to backend"
       );
-
     } finally {
       setLoading(false);
     }
@@ -174,7 +180,11 @@ export default function Prediction() {
       <div className="card">
         <div className="card-head">
           <h3>Prediction Error</h3>
-          <AlertTriangle color="#dc2626" size={22} />
+
+          <AlertTriangle
+            color="#dc2626"
+            size={22}
+          />
         </div>
 
         <p className="err">{error}</p>
@@ -185,7 +195,7 @@ export default function Prediction() {
           disabled={loading}
         >
           <RefreshCw size={15} />
-          Try Again
+          {loading ? "Retrying..." : "Try Again"}
         </button>
       </div>
     );
@@ -196,7 +206,7 @@ export default function Prediction() {
   }
 
   // =====================================
-  // RESULT
+  // PREDICTION RESULT
   // =====================================
 
   const risk = data.predicted_risk;
@@ -236,7 +246,6 @@ export default function Prediction() {
       {/* MAIN RISK CARD */}
 
       <div className="card">
-
         <div className="card-head">
           <h3>Current ML Flood Risk - Alandi</h3>
 
@@ -273,16 +282,15 @@ export default function Prediction() {
 
         <p>
           <Info size={15} />
+
           The model has classified the supplied
           weather and rainfall features.
         </p>
-
       </div>
 
       {/* MODEL INPUT FEATURES */}
 
       <div className="card">
-
         <div className="card-head">
           <h3>
             <Gauge size={17} />
@@ -296,6 +304,8 @@ export default function Prediction() {
 
         <div className="grid g3">
 
+          {/* TEMPERATURE */}
+
           <div className="card">
             <h3>
               <Thermometer size={17} />
@@ -307,6 +317,8 @@ export default function Prediction() {
             </div>
           </div>
 
+          {/* HUMIDITY */}
+
           <div className="card">
             <h3>
               <Droplets size={17} />
@@ -317,6 +329,8 @@ export default function Prediction() {
               {predictionInput.relative_humidity_2m_percent}%
             </div>
           </div>
+
+          {/* RAINFALL */}
 
           <div className="card">
             <h3>
@@ -352,13 +366,11 @@ export default function Prediction() {
             Rainfall 24 hours: {predictionInput.rainfall_24h} mm
           </li>
         </ul>
-
       </div>
 
       {/* MODEL INFORMATION */}
 
       <div className="card">
-
         <div className="card-head">
           <h3>
             <Info size={17} />
@@ -384,7 +396,6 @@ export default function Prediction() {
           This is a demonstration system and should not
           be used as an official flood warning.
         </p>
-
       </div>
 
     </div>
