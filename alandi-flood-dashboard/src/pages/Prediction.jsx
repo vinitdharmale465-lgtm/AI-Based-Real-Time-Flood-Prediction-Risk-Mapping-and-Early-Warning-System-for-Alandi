@@ -1,23 +1,18 @@
 
 import { useCallback, useEffect, useState } from "react";
-
 import {
-  Info,
-  Gauge,
-  CloudRain,
-  Droplets,
-  Thermometer,
-  RefreshCw,
   AlertTriangle,
   CheckCircle,
-  Activity
+  RefreshCw,
+  Info,
+  Gauge,
 } from "lucide-react";
 
-// Render backend ML prediction API
 const API_URL =
   "https://alandi-flood-backend.onrender.com/api/predict-risk";
 
-// Temporary example values for API testing
+// Temporary testing input.
+// Later, replace these values with live weather data.
 const predictionInput = {
   temperature_2m_c: 25,
   relative_humidity_2m_percent: 80,
@@ -26,16 +21,16 @@ const predictionInput = {
   soil_moisture_0_to_7cm: 0.3,
   rainfall_3h: 10,
   rainfall_6h: 15,
-  rainfall_24h: 25
+  rainfall_24h: 25,
 };
 
 export default function Prediction() {
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   // =====================================
-  // GET FLOOD RISK PREDICTION
+  // FETCH FLOOD PREDICTION
   // =====================================
 
   const fetchPrediction = useCallback(async () => {
@@ -43,12 +38,14 @@ export default function Prediction() {
       setLoading(true);
       setError("");
 
+      console.log("Prediction API URL:", API_URL);
+
       const response = await fetch(API_URL, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
         },
-        body: JSON.stringify(predictionInput)
+        body: JSON.stringify(predictionInput),
       });
 
       const responseText = await response.text();
@@ -59,15 +56,15 @@ export default function Prediction() {
         result = JSON.parse(responseText);
       } catch {
         throw new Error(
-          `Backend returned invalid JSON. Status: ${response.status}`
+          `Backend returned invalid JSON. Status: ${response.status}. URL: ${API_URL}`
         );
       }
 
       if (!response.ok) {
         throw new Error(
           result.error ||
-          result.message ||
-          `Prediction failed. Status: ${response.status}`
+            result.message ||
+            `Prediction failed. Status: ${response.status}`
         );
       }
 
@@ -77,28 +74,23 @@ export default function Prediction() {
       ) {
         throw new Error(
           result.error ||
-          "ML model did not return a risk prediction"
+            "ML model did not return a risk prediction"
         );
       }
 
       setData(result);
-
     } catch (err) {
       console.error("Flood prediction error:", err);
 
       setError(
         err.message || "Unable to connect to backend"
       );
-
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // =====================================
-  // LOAD PREDICTION ON PAGE OPEN
-  // =====================================
-
+  // Load prediction when page opens
   useEffect(() => {
     fetchPrediction();
   }, [fetchPrediction]);
@@ -108,7 +100,11 @@ export default function Prediction() {
   // =====================================
 
   const getRiskColor = (risk) => {
-    const value = String(risk).toLowerCase();
+    const value = String(risk || "").toLowerCase();
+
+    if (value.includes("severe")) {
+      return "#dc2626";
+    }
 
     if (value.includes("high")) {
       return "#dc2626";
@@ -126,27 +122,6 @@ export default function Prediction() {
     }
 
     return "#64748b";
-  };
-
-  // =====================================
-  // RISK ICON
-  // =====================================
-
-  const getRiskIcon = (risk) => {
-    const value = String(risk).toLowerCase();
-
-    if (value.includes("high")) {
-      return <AlertTriangle size={18} />;
-    }
-
-    if (
-      value.includes("medium") ||
-      value.includes("moderate")
-    ) {
-      return <Activity size={18} />;
-    }
-
-    return <CheckCircle size={18} />;
   };
 
   // =====================================
@@ -185,7 +160,7 @@ export default function Prediction() {
           disabled={loading}
         >
           <RefreshCw size={15} />
-          Try Again
+          {loading ? "Predicting..." : "Try Again"}
         </button>
       </div>
     );
@@ -195,30 +170,26 @@ export default function Prediction() {
     return null;
   }
 
+  const risk = data.predicted_risk;
+  const riskColor = getRiskColor(risk);
+
   // =====================================
   // RESULT
   // =====================================
 
-  const risk = data.predicted_risk;
-  const riskColor = getRiskColor(risk);
-
   return (
     <div className="stack">
-
-      {/* INFORMATION */}
-
+      {/* Information */}
       <div className="note">
         <Info size={17} />
 
         <span>
-          This page displays the prediction from your
-          machine learning model. Example input values
-          are currently being used for API testing.
+          This prediction currently uses example input
+          values for API testing.
         </span>
       </div>
 
-      {/* HEADER */}
-
+      {/* Header */}
       <div className="row">
         <h2>Flood Risk Prediction</h2>
 
@@ -233,10 +204,8 @@ export default function Prediction() {
         </button>
       </div>
 
-      {/* MAIN RISK CARD */}
-
+      {/* Risk result */}
       <div className="card">
-
         <div className="card-head">
           <h3>Current ML Flood Risk - Alandi</h3>
 
@@ -249,11 +218,10 @@ export default function Prediction() {
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
-              fontWeight: "600"
+              fontWeight: "600",
             }}
           >
-            {getRiskIcon(risk)}
-            {risk} Risk
+            {String(risk).toUpperCase()} Risk
           </span>
         </div>
 
@@ -261,10 +229,10 @@ export default function Prediction() {
           className="big"
           style={{
             color: riskColor,
-            fontSize: "36px"
+            fontSize: "36px",
           }}
         >
-          {risk}
+          {String(risk).toUpperCase()}
         </div>
 
         <p className="muted">
@@ -272,17 +240,14 @@ export default function Prediction() {
         </p>
 
         <p>
-          <Info size={15} />
-          The model has classified the supplied
-          weather and rainfall features.
+          <CheckCircle size={15} />
+          Prediction received successfully from the
+          backend ML model.
         </p>
-
       </div>
 
-      {/* MODEL INPUT FEATURES */}
-
+      {/* Input features */}
       <div className="card">
-
         <div className="card-head">
           <h3>
             <Gauge size={17} />
@@ -291,49 +256,24 @@ export default function Prediction() {
         </div>
 
         <p className="muted">
-          Example values sent to the ML model:
+          Values sent to the ML model:
         </p>
-
-        <div className="grid g3">
-
-          <div className="card">
-            <h3>
-              <Thermometer size={17} />
-              Temperature
-            </h3>
-
-            <div className="big">
-              {predictionInput.temperature_2m_c} °C
-            </div>
-          </div>
-
-          <div className="card">
-            <h3>
-              <Droplets size={17} />
-              Humidity
-            </h3>
-
-            <div className="big">
-              {predictionInput.relative_humidity_2m_percent}%
-            </div>
-          </div>
-
-          <div className="card">
-            <h3>
-              <CloudRain size={17} />
-              Rainfall
-            </h3>
-
-            <div className="big">
-              {predictionInput.rain_mm} mm
-            </div>
-          </div>
-
-        </div>
 
         <ul className="bullets">
           <li>
+            Temperature: {predictionInput.temperature_2m_c} °C
+          </li>
+
+          <li>
+            Humidity: {predictionInput.relative_humidity_2m_percent}%
+          </li>
+
+          <li>
             Precipitation: {predictionInput.precipitation_mm} mm
+          </li>
+
+          <li>
+            Rainfall: {predictionInput.rain_mm} mm
           </li>
 
           <li>
@@ -352,13 +292,10 @@ export default function Prediction() {
             Rainfall 24 hours: {predictionInput.rainfall_24h} mm
           </li>
         </ul>
-
       </div>
 
-      {/* MODEL INFORMATION */}
-
+      {/* Model information */}
       <div className="card">
-
         <div className="card-head">
           <h3>
             <Info size={17} />
@@ -373,20 +310,17 @@ export default function Prediction() {
         </p>
 
         <p className="muted sm">
-          The current frontend uses example input values
-          to verify the backend API. Live weather data
-          and rainfall feature calculation must be
-          connected before this can be called a live
-          flood prediction.
+          Example input values are currently used to
+          test the backend API. Connect live weather
+          data and rainfall calculations before
+          presenting this as a live prediction.
         </p>
 
         <p className="muted sm">
           This is a demonstration system and should not
           be used as an official flood warning.
         </p>
-
       </div>
-
     </div>
   );
 }

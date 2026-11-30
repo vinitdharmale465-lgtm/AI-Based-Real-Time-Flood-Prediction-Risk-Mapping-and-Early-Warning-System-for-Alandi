@@ -7,11 +7,12 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 const cookieParser = require("cookie-parser");
 
-require("dotenv").config({ path: __dirname + "/.env" });
+require("dotenv").config({
+  path: __dirname + "/.env",
+});
 
 const app = express();
 
-// Important for secure cookies behind Render's proxy
 app.set("trust proxy", 1);
 
 // =====================================
@@ -28,15 +29,9 @@ const allowedOrigins = [
   frontendOrigin,
 ].filter(Boolean);
 
-// =====================================
-// CHECK ALLOWED ORIGINS
-// =====================================
-
-
 function isAllowedOrigin(origin) {
   if (!origin) return true;
 
-  // Allow exact production and local origins
   if (allowedOrigins.includes(origin)) {
     return true;
   }
@@ -44,7 +39,6 @@ function isAllowedOrigin(origin) {
   try {
     const url = new URL(origin);
 
-    // Allow Vercel deployments only for this project
     const isProjectVercelDeployment =
       url.protocol === "https:" &&
       url.hostname.endsWith(".vercel.app") &&
@@ -61,7 +55,6 @@ function isAllowedOrigin(origin) {
     return false;
   }
 }
-
 
 // =====================================
 // CORS MIDDLEWARE
@@ -121,18 +114,40 @@ app.get("/api/status", (req, res) => {
       mongoose.connection.readyState === 1
         ? "Connected"
         : "Disconnected",
-  });
+  },
+  );
 });
 
 // =====================================
 // API ROUTES
 // =====================================
 
-app.use("/api/reports", require("./routes/reportRoutes"));
-app.use("/api/weather", require("./routes/weatherRoutes"));
-app.use("/api/auth", require("./routes/authRoutes"));
-app.use("/api/flood", require("./routes/floodRoutes"));
-app.use("/api", require("./routes/mlRoutes"));
+app.use(
+  "/api/reports",
+  require("./routes/reportRoutes")
+);
+
+app.use(
+  "/api/weather",
+  require("./routes/weatherRoutes")
+);
+
+app.use(
+  "/api/auth",
+  require("./routes/authRoutes")
+);
+
+app.use(
+  "/api/flood",
+  require("./routes/floodRoutes")
+);
+
+// ML prediction route:
+// POST /api/predict-risk
+app.use(
+  "/api",
+  require("./routes/mlRoutes")
+);
 
 // =====================================
 // 404 HANDLER
@@ -140,8 +155,10 @@ app.use("/api", require("./routes/mlRoutes"));
 
 app.use((req, res) => {
   res.status(404).json({
+    success: false,
     message: "API route not found",
     path: req.originalUrl,
+    method: req.method,
   });
 });
 
@@ -154,11 +171,13 @@ app.use((err, req, res, next) => {
 
   if (err.message === "Not allowed by CORS") {
     return res.status(403).json({
+      success: false,
       message: "CORS blocked this request",
     });
   }
 
   res.status(err.status || 500).json({
+    success: false,
     message: err.message || "Internal Server Error",
   });
 });
